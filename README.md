@@ -37,7 +37,7 @@ There are two ways to play: the **desktop app** for Windows or Mac, a file you o
 There is no download page yet. Each push to this repository builds the app on GitHub, and the files can be taken from that build:
 
 1. Sign in to GitHub: the build's files are handed out only to signed-in accounts.
-2. Open the repository's **Actions** tab, choose **Desktop app** in the list of workflows, and open the newest run with a green tick on the branch `spellglass-app`. Leave the tag `v0.1.0` alone: it points at the first version.
+2. Open the repository's **Actions** tab, choose **Desktop app** in the list of workflows, and open the newest run with a green tick on the branch `main`. Leave the tag `v0.1.0` alone: it points at the first version.
 3. At the foot of the run's summary page, under **Artifacts**, download **Spellglass-Windows** or **Spellglass-macOS**. GitHub keeps them for 30 days after the run; if the newest run is older than that, build the files yourself (below).
 4. Unzip the download (on Windows: right-click › Extract All).
    - **Windows:** double-click `Spellglass-0.1.0.exe`. It runs without installing anything. `Spellglass-Setup-0.1.0.exe` installs it instead, with a Start menu entry and a desktop shortcut.
@@ -49,9 +49,9 @@ To build the files yourself, follow the browser steps below up to `npm run model
 ### In a browser, from the source
 
 1. **Install Node.js and Git.** Node.js 24, or a newer LTS release, from [nodejs.org](https://nodejs.org) (npm comes with it), and Git from [git-scm.com](https://git-scm.com). Node 22.12 or later also runs the app; the builds on GitHub use 24.
-2. **Get the code.** The app is on the branch `spellglass-app`. The default branch, `main`, holds only the repository's first commit for now, so a plain clone or **Download ZIP** of `main` gets no app.
+2. **Get the code.** Clone the repository (or use **Code › Download ZIP** on GitHub and unzip it).
    ```sh
-   git clone --branch spellglass-app https://github.com/FanZhu1998/Spellglass.git
+   git clone https://github.com/FanZhu1998/Spellglass.git
    cd Spellglass
    ```
 3. **Install, and fetch the hand model.**
@@ -359,7 +359,7 @@ The desktop app is Spellglass in one file: no browser, no internet connection, n
 
 Run `npm run models` before packaging: the hand-tracking model goes in only when it is in `public/models` (the packaging step warns when it is not), and without it "The tip of my wand" and "My hand or finger" do not work. On Windows the portable `.exe` is about 150 MB and the installer about 117 MB; the portable file packs the app as a zip rather than 7z because it unpacks itself at every start, and that way the mirror opens in about 5 seconds instead of 12.
 
-`.github/workflows/desktop.yml` builds both on `windows-latest` and `macos-latest` for every push, of a branch or of a tag such as `v0.1.0`: it runs the checks, packages, runs the Electron tests, and only then uploads the files as the run's artifacts (GitHub hands them out zipped). Nothing is published. Once the workflow is on `main`, it can also be run by hand (Actions › Desktop app › Run workflow): GitHub offers that button only for workflows on the default branch.
+`.github/workflows/desktop.yml` builds both on `windows-latest` and `macos-latest` for every push, of a branch or of a tag such as `v0.1.0`: it runs the checks, packages, runs the Electron tests, and only then uploads the files as the run's artifacts (GitHub hands them out zipped). Nothing is published. It can also be run by hand (Actions › Desktop app › Run workflow).
 
 To give the desktop app its QR code and replay links, build it with the web version's address, for example `SPELLGLASS_WEB_URL=https://spellglass.example.com/ npm run desktop:win` (in PowerShell, `$env:SPELLGLASS_WEB_URL = 'https://spellglass.example.com/'` first), or set it as a repository variable for the workflow. It must be an https address (`http://localhost` is accepted for testing); replay links made in the desktop app then open there.
 
@@ -374,7 +374,7 @@ How it fits together:
 
 ### Getting the files to players
 
-The workflow's artifacts are for you, not for players: GitHub zips them, asks for a sign-in, and deletes them after 30 days. To hand Spellglass out, attach the files to a **GitHub Release**, which gives each one a plain download link, or put them anywhere players can download a file. Give each release a version of its own: raise `version` in `package.json` (the files are named after it), commit, then tag that commit and push the tag (`git tag v0.2.0`, `git push origin v0.2.0`), which builds it in the Desktop app workflow. Attach that run's files (Releases › Draft a new release, or `gh release create v0.2.0 Spellglass-0.2.0.exe Spellglass-0.2.0-mac.dmg ...`). Do not reuse `v0.1.0`, which points at the first version, and push the tag before running `gh release create`: a tag it makes itself comes from `main`. Players download `Spellglass-<version>.exe` (Windows) or the `.dmg` (Mac) and double-click it.
+The workflow's artifacts are for you, not for players: GitHub zips them, asks for a sign-in, and deletes them after 30 days. To hand Spellglass out, attach the files to a **GitHub Release**, which gives each one a plain download link, or put them anywhere players can download a file. Give each release a version of its own: raise `version` in `package.json` (the files are named after it), commit, then tag that commit and push the tag (`git tag v0.2.0`, `git push origin v0.2.0`), which builds it in the Desktop app workflow. Attach that run's files (Releases › Draft a new release, or `gh release create v0.2.0 Spellglass-0.2.0.exe Spellglass-0.2.0-mac.dmg ...`). Do not reuse `v0.1.0`, which points at the first version, and push the tag before running `gh release create`, so the release is made from the commit you tagged. Players download `Spellglass-<version>.exe` (Windows) or the `.dmg` (Mac) and double-click it.
 
 ### Signing and notarizing, later
 
@@ -468,7 +468,7 @@ Everything above is covered by about 1,700 automated tests, and the camera pipel
 
 ## Deploying
 
-Pushing to `main` runs `.github/workflows/deploy.yml`, which tests, downloads the hand model, builds with the base path `/<repository>/` and publishes to GitHub Pages. GitHub Pages has to be turned on for the repository first, with Settings › Pages › Source set to **GitHub Actions**, and `main` does not hold the app yet, so there is no hosted copy to play today. The desktop app has its own workflow, `.github/workflows/desktop.yml` (see [Desktop app](#desktop-app)).
+Pushing to `main` runs `.github/workflows/deploy.yml`, which tests, downloads the hand model, builds with the base path `/<repository>/` and publishes to GitHub Pages. GitHub Pages has to be turned on for the repository first, with Settings › Pages › Source set to **GitHub Actions**. Until it is, the workflow fails at its publishing step and there is no hosted copy to play. The desktop app has its own workflow, `.github/workflows/desktop.yml` (see [Desktop app](#desktop-app)).
 
 Mind the origin. Browsers grant camera permission and keep IndexedDB and localStorage per origin, not per path. Served as a path of a domain that hosts other pages (`example.com/Spellglass/`), Spellglass shares all three with every page and script on that domain: once a player allows the camera, any of them can open it without asking, and any of them can read or delete the player's keepsakes, learned strokes and settings. The privacy promises of Section 11.2 then rest on everything else served there. An origin of its own avoids this: a subdomain such as `spellglass.example.com` set as the repository's Pages custom domain, with `BASE_PATH: /` in place of `/${{ github.event.repository.name }}/` in the build step of `.github/workflows/deploy.yml`.
 

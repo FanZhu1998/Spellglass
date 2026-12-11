@@ -1,11 +1,17 @@
 // One StepDef per primitive the stage implements (contracts/effects.ts EffectParams). Each prepares
 // its params (effectScale, then EFFECT_LIMITS) and starts the picture, returning an Ongoing handle
 // for anything that lasts so the director can end it and send effect.end.
+//
+// A step also sets the air moving (air.ts): a flash, a ward going up, a creature bursting out, a prop
+// struck or changed each send a ring of light and a gust from where they happen, which carry off
+// whatever floats nearby. These belong to the primitive, not to a pack, so imported packs get them
+// too. None of them plays under reduced motion.
 
 import type { Anchor, EffectStep, SpellCast } from '../../../../contracts';
 import { EFFECT_LIMITS, PROP_TAGS } from '../../../../contracts';
 import { logger } from '../../../../kernel';
 import type { PropAction, PropView, StageServices } from '../types';
+import type { Air } from './air';
 import { CASTER_ANCHOR, type XY } from './anchors';
 import { Creature } from './creature';
 import type { Director, Ongoing, RunContext, StepDef } from './director';
@@ -41,6 +47,8 @@ export interface StageWorld {
   props(): readonly PropView[];
   services: StageServices;
   light: LightLayer;
+  /** The wand's wake, gusts and rings (air.ts). */
+  air: Air;
   particles: ParticleSystem;
   shields: Shield[];
   bolts: Bolt[];
@@ -124,6 +132,8 @@ export function createStepDefs(w: StageWorld): Record<string, StepDef> {
         const orb = w.light.addOrb(c.cast.id, c.cast.spellId, p, at, follow, c.now);
         // Over the flash budget it blooms softly; say so in the step as run.
         if (!orb.quick) c.params.softened = true;
+        // Lighting up, it throws off motes of its light, which hang in the air round it.
+        else if (!w.reducedMotion()) w.particles.spawn({ preset: 'stars', x: at.x, y: at.y, count: 14, speed: 0.35, color: p.color, lifeMs: 1900, size: 0.42 });
         return {
           held: p.hold, durationMs: p.duration_ms, acts: 'light',
           finished: () => orb.state !== 'lit',
@@ -136,7 +146,13 @@ export function createStepDefs(w: StageWorld): Record<string, StepDef> {
       prepare: (step, ctx) => prepareFlash(step, ctx),
       run(c) {
         const p = c.params as unknown as FlashParams;
-        const f = w.light.addFlash(p, w.at(p.at, c.cast, 'tip'), c.now);
+        const at = w.at(p.at, c.cast, 'tip');
+        const f = w.light.addFlash(p, at, c.now);
+        // A real flash sends a ring out to its own edge. (No gust: a flash often comes with a burst of
+        // stars, and blowing those apart spreads their twinkling over far more of the glass.)
+        if (!f.soft && !w.reducedMotion()) {
+          w.air.ring({ x: at.x, y: at.y, color: p.color, from: p.radius * 0.25, to: p.radius * 0.92, ms: 400, alpha: p.red ? 0.2 : 0.26 }, f.start);
+        }
         if (f.soft) {
           // Over the flash budget the flash becomes a soft glow, or joins the one showing; say so in
           // the step as run. Sharing the soft allowance (light.ts) can slow a glow down, so the step
@@ -214,6 +230,19 @@ export function createStepDefs(w: StageWorld): Record<string, StepDef> {
         const s = new Shield(c.cast.id, p, center, c.now, prev?.look, c.cast.spellId);
         if (prev) prev.replaced = true;
         w.shields.push(s);
+        // Going up, it pushes the air out and its rim throws sparks. A ward renewed does neither.
+        if (!prev && !w.reducedMotion()) {
+          w.air.ring({ x: center.x, y: center.y, color: p.color, from: p.radius * 0.55, to: p.radius * 1.14, ms: 700, alpha: 0.3 }, c.now);
+          w.air.gust(center.x, center.y, 0.7, c.now, p.radius * 1.3, 600);
+          const aspect = w.aspect();
+          for (let i = 0; i < 6; i++) {
+            const a = -Math.PI / 2 + (i / 6) * Math.PI * 2;
+            w.particles.spawn({
+              preset: 'stars', x: center.x + (Math.cos(a) * p.radius) / aspect, y: center.y + Math.sin(a) * p.radius, count: 4, speed: 0.6,
+              spreadDeg: 100, directionDeg: (a * 180) / Math.PI, color: p.color, lifeMs: 900, size: 0.6,
+            });
+          }
+        }
         return { held: p.hold, durationMs: p.duration_ms, finished: (t) => t >= s.until || s.endedAt !== null, stop: () => s.end(w.now()) };
       },
     },
@@ -234,8 +263,17 @@ export function createStepDefs(w: StageWorld): Record<string, StepDef> {
       prepare: (step, ctx) => prepareCreature(step, ctx),
       run(c) {
         const p = c.params as unknown as CreatureParams;
-        const creature = new Creature(c.cast.id, p, w.at('tip', c.cast, 'aim'), c.now);
+        const from = w.at('tip', c.cast, 'aim');
+        const creature = new Creature(c.cast.id, p, from, c.now);
         w.creatures.push(creature);
+        // It bursts out: a ring of its light runs across the glass, and mist rolls out after it.
+        // Only for one that comes alone: with another already about, a second burst over it adds
+        // nothing but glare.
+        if (!w.reducedMotion() && w.creatures.length === 1) {
+          w.air.ring({ x: from.x, y: from.y, color: p.color, from: 0.03, to: 0.34, ms: 850, alpha: 0.3, width: 0.005 }, c.now);
+          w.air.gust(from.x, from.y, 0.9, c.now, 0.4, 700);
+          w.particles.spawn({ preset: 'mist', x: from.x, y: from.y, count: 10, speed: 1.6, color: p.color });
+        }
         return {
           held: p.hold, durationMs: p.duration_ms,
           // At its time it leaps away by itself (Creature.update); ended sooner, it goes then.
@@ -261,6 +299,11 @@ export function createStepDefs(w: StageWorld): Record<string, StepDef> {
           propId = target.id;
         }
         const s = w.time.add(c.cast.id, p, propId, c.now);
+        // Everything slowing: one slow ring runs out from the wand, like a breath held.
+        if (propId === null && !w.reducedMotion()) {
+          const at = w.at('tip', c.cast, 'aim');
+          w.air.ring({ x: at.x, y: at.y, color: '#CFE0FF', from: 0.04, to: 0.62, ms: 1200, alpha: 0.24, width: 0.003 }, c.now);
+        }
         return { held: p.hold, durationMs: p.duration_ms, finished: (t) => w.time.expired(s, t), stop: () => w.time.end(s, w.now()) };
       },
     },
@@ -285,6 +328,12 @@ export function createStepDefs(w: StageWorld): Record<string, StepDef> {
           return instant;
         }
         endEverything(w, c);
+        // The ending goes out as a wave from the wand, and blows away whatever still hangs in the air.
+        if (!w.reducedMotion()) {
+          const at = w.at('tip', c.cast, 'aim');
+          w.air.ring({ x: at.x, y: at.y, color: '#F3EBD6', from: 0.04, to: 0.85, ms: 950, alpha: 0.2, width: 0.004 }, c.now);
+          w.air.gust(at.x, at.y, 1.5, c.now, 0.85, 900);
+        }
         return instant;
       },
     },
@@ -383,6 +432,7 @@ function runProp(w: StageWorld, c: RunContext): Ongoing | null {
     return null;
   }
   w.markProps();
+  if (!w.reducedMotion()) for (const p of applied) propFlourish(w, c, use, p);
   if (!isOngoingPropStep(use, c.params)) return null;
   const held = c.params.hold === true;
   const duration = typeof c.params.duration_ms === 'number' ? c.params.duration_ms : typeof c.params.hold_ms === 'number' ? c.params.hold_ms : undefined;
@@ -406,6 +456,57 @@ function runProp(w: StageWorld, c: RunContext): Ongoing | null {
       w.markProps();
     },
   };
+}
+
+const FIRE = '#FF8A2A';
+const FROST = '#D6E7FF';
+
+/**
+ * What the air does when a prop step lands on a prop: fire runs from the wand to what it lights, a
+ * frozen thing is ringed with frost, a thing that grows pushes a ring out and one that shrinks draws
+ * one in, a thing struck or broken throws a gust. Rings near one already running are not repeated
+ * (air.ts), so a bolt's own landing and the prop's answer make one ring between them.
+ */
+function propFlourish(w: StageWorld, c: RunContext, use: string, p: PropView): void {
+  const now = c.now;
+  const at = { x: p.x, y: p.y };
+  const candle = w.candle();
+  switch (use) {
+    case 'prop.ignite': {
+      const tip = w.at('tip', c.cast, 'aim');
+      // Only from a wand that is somewhere else: a tongue of fire needs a way to go.
+      if (Math.hypot((tip.x - at.x) * w.aspect(), tip.y - at.y) > 0.1) {
+        w.particles.addStream({ preset: 'embers', durationMs: 380, rate: 170, arc: 0.12, color: FIRE, speed: 2.8, resolve: () => ({ from: w.at('tip', c.cast, 'aim'), to: { x: p.x, y: p.y - 0.06 } }) }, now);
+      }
+      w.air.ring({ x: at.x, y: at.y - 0.05, color: FIRE, from: 0.02, to: 0.1, ms: 420, alpha: 0.22 }, now);
+      break;
+    }
+    case 'prop.freeze':
+      w.air.ring({ x: at.x, y: at.y, color: FROST, from: 0.03, to: 0.16, ms: 520, alpha: 0.26 }, now);
+      w.particles.spawn({ preset: 'stars', x: at.x, y: at.y - 0.04, count: 8, speed: 0.7, color: FROST, lifeMs: 1100, size: 0.5 });
+      break;
+    case 'prop.scale':
+      if (c.params.mode === 'shatter' || c.params.factor === 0) {
+        w.air.ring({ x: at.x, y: at.y, color: '#E8F2FF', from: 0.02, to: 0.2, ms: 480, alpha: 0.28 }, now);
+        w.air.gust(at.x, at.y, 1.7, now, 0.4, 520);
+      } else if (typeof c.params.factor === 'number' && c.params.factor < 1) {
+        w.air.ring({ x: at.x, y: at.y, color: candle, from: 0.15, to: 0.03, ms: 520, alpha: 0.32 }, now);
+      } else {
+        w.air.ring({ x: at.x, y: at.y, color: candle, from: 0.03, to: 0.16, ms: 520, alpha: 0.32 }, now);
+        w.air.gust(at.x, at.y, 0.6, now, 0.2, 420);
+      }
+      break;
+    case 'prop.reel':
+    case 'prop.disarm':
+    case 'prop.topple':
+      w.air.gust(at.x, at.y, 1, now, 0.3, 420);
+      break;
+    case 'prop.douse':
+      break;
+    default:
+      // A charm settling on a thing: a small ring of the candle's gold round it.
+      w.air.ring({ x: at.x, y: at.y, color: candle, from: 0.02, to: 0.1, ms: 460, alpha: 0.28 }, now);
+  }
 }
 
 function safeTags(p: PropView): string[] {

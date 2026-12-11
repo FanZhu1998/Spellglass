@@ -16,6 +16,7 @@
 import type { ParticlePreset } from '../../../../contracts';
 import { EFFECT_LIMITS, PARTICLE_PRESETS } from '../../../../contracts';
 import type { BurstOptions, ParticleApi } from '../types';
+import type { Air } from './air';
 import type { Random } from './random';
 import { MAX_BURST } from './limits';
 import type { Sprites } from './sprites';
@@ -54,20 +55,24 @@ export interface PresetDef {
   /** Particles start scattered over a disc of this radius (fraction of the mirror height) instead
    *  of a single point, so soft presets read as a cloud rather than a bright knot. */
   jitter?: number;
+  /** How readily the air carries it (air.ts): the share of the difference between its own velocity
+   *  and the air's that it takes up per second. Smoke and mist go wherever the air goes; a spark or a
+   *  drop of water barely notices. */
+  carry: number;
 }
 
 export const PRESETS: Record<ParticlePreset, PresetDef> = {
-  sparks: { layer: 'light', life: [320, 700], speed: [0.35, 0.95], size: [0.0026, 0.005], gravity: 0.55, drag: 2.6, color: '#FFD487', shape: 'streak', alpha: 1 },
-  embers: { layer: 'light', life: [900, 1700], speed: [0.1, 0.38], size: [0.003, 0.0065], gravity: -0.16, drag: 1.3, color: '#FF7B2E', shape: 'dot', alpha: 0.95, flicker: true },
+  sparks: { layer: 'light', life: [320, 700], speed: [0.35, 0.95], size: [0.0026, 0.005], gravity: 0.55, drag: 2.6, color: '#FFD487', shape: 'streak', alpha: 1, carry: 2.2 },
+  embers: { layer: 'light', life: [900, 1700], speed: [0.1, 0.38], size: [0.003, 0.0065], gravity: -0.16, drag: 1.3, color: '#FF7B2E', shape: 'dot', alpha: 0.95, flicker: true, carry: 5 },
   // Drops: a bright bead with a short tail along its motion, so a stream reads as moving water.
-  water: { layer: 'light', life: [700, 1100], speed: [0.35, 0.8], size: [0.0035, 0.007], gravity: 1.5, drag: 0.35, color: '#A8DCFF', shape: 'drop', alpha: 0.9, splash: true },
+  water: { layer: 'light', life: [700, 1100], speed: [0.35, 0.8], size: [0.0035, 0.007], gravity: 1.5, drag: 0.35, color: '#A8DCFF', shape: 'drop', alpha: 0.9, splash: true, carry: 0.8 },
   // A faint haze: many soft, translucent puffs that gather slowly and spread. Each is dim, so even
   // forty of them overlapping stay a haze, never a white blob (or anything flash-like).
-  mist: { layer: 'light', life: [1500, 2600], speed: [0.05, 0.16], size: [0.04, 0.08], gravity: -0.012, drag: 0.9, color: '#C7D9EE', shape: 'puff', alpha: 0.12, grow: 1.4, fadeIn: 0.35, jitter: 0.03 },
-  stars: { layer: 'light', life: [850, 1650], speed: [0.12, 0.42], size: [0.0055, 0.011], gravity: 0.03, drag: 2.3, color: '#FFF1C2', shape: 'star', alpha: 1, twinkle: true },
-  dust: { layer: 'shade', life: [800, 1500], speed: [0.18, 0.65], size: [0.003, 0.008], gravity: 0.9, drag: 1.8, color: '#8E7C66', shape: 'dot', alpha: 0.85 },
+  mist: { layer: 'light', life: [1500, 2600], speed: [0.05, 0.16], size: [0.04, 0.08], gravity: -0.012, drag: 0.9, color: '#C7D9EE', shape: 'puff', alpha: 0.12, grow: 1.4, fadeIn: 0.35, jitter: 0.03, carry: 7 },
+  stars: { layer: 'light', life: [850, 1650], speed: [0.12, 0.42], size: [0.0055, 0.011], gravity: 0.03, drag: 2.3, color: '#FFF1C2', shape: 'star', alpha: 1, twinkle: true, carry: 4.5 },
+  dust: { layer: 'shade', life: [800, 1500], speed: [0.18, 0.65], size: [0.003, 0.008], gravity: 0.9, drag: 1.8, color: '#8E7C66', shape: 'dot', alpha: 0.85, carry: 4 },
   // A curl of smoke: small wisps that rise, widen and bend as they go (light.snuff, a snuffed candle).
-  smoke: { layer: 'shade', life: [1400, 2400], speed: [0.05, 0.14], size: [0.007, 0.013], gravity: -0.06, drag: 0.9, color: '#A59E95', shape: 'puff', alpha: 0.3, grow: 3.2, curl: 0.06, fadeIn: 0.15, jitter: 0.004 },
+  smoke: { layer: 'shade', life: [1400, 2400], speed: [0.05, 0.14], size: [0.007, 0.013], gravity: -0.06, drag: 0.9, color: '#A59E95', shape: 'puff', alpha: 0.3, grow: 3.2, curl: 0.06, fadeIn: 0.15, jitter: 0.004, carry: 8 },
 };
 
 /** Streak length per unit of speed (caster heights per second), as a fraction of the mirror height. */
@@ -90,6 +95,8 @@ interface Stream {
   a: XY;
   b: XY;
   alive: boolean;
+  /** How fast its particles run along the arc, caster heights per second. */
+  speed: number;
   /** Span of the arc its live particles cover (0 at the source, 1 at the target), from the last
    *  update. A water stream draws its jet over this span, so the jet grows out of the tip, and
    *  when the stream stops its tail leaves the tip and runs into the target. */
@@ -127,6 +134,9 @@ export interface StreamOptions {
   rate: number;
   arc: number;
   color?: string;
+  /** How fast it runs along its arc, caster heights per second (default 1.1: a thrown stream of
+   *  water; fire runs faster). */
+  speed?: number;
 }
 
 export class ParticleSystem implements ParticleApi {
@@ -146,6 +156,7 @@ export class ParticleSystem implements ParticleApi {
   /** Time the system has advanced, ms (scaled by the global time scale). */
   private clock = 0;
   private readonly arc: Arc = { ax: 0, ay: 0, bx: 0, by: 0, cx: 0, cy: 0, nx: 0, ny: 0 };
+  private readonly wind: XY = { x: 0, y: 0 };
 
   constructor(
     private readonly random: Random,
@@ -219,6 +230,7 @@ export class ParticleSystem implements ParticleApi {
       preset: opts.preset, color: this.colorIndex(opts.color ?? PRESETS[opts.preset].color), arc: opts.arc,
       rate: Math.max(0, opts.rate), until: this.clock + Math.max(0, opts.durationMs), acc: 0.6,
       resolve: opts.resolve, a: { x: 0, y: 0 }, b: { x: 0, y: 0 }, alive: true, pMin: 0, pMax: -1,
+      speed: Math.min(6, Math.max(0.3, opts.speed ?? STREAM_SPEED)),
     };
     const ends = opts.resolve();
     s.a = { ...ends.from };
@@ -240,8 +252,9 @@ export class ParticleSystem implements ParticleApi {
     this.streams = [];
   }
 
-  /** Advance by dt ms (already multiplied by the global time scale). */
-  update(dt: number): void {
+  /** Advance by dt ms (already multiplied by the global time scale). With `air`, free particles are
+   *  carried by it: they swirl in the wand's wake and are pushed out by a gust (air.ts). */
+  update(dt: number, air?: Air, now = 0): void {
     if (dt <= 0) return;
     this.clock += dt;
     const sec = dt / 1000;
@@ -279,6 +292,11 @@ export class ParticleSystem implements ParticleApi {
         const damp = Math.max(0, 1 - def.drag * sec);
         this.vx[i] *= damp;
         this.vy[i] = this.vy[i] * damp + def.gravity * sec;
+        if (air && air.windAt(this.x[i], this.y[i], now, this.wind)) {
+          const k = Math.min(1, def.carry * sec);
+          this.vx[i] += (this.wind.x - this.vx[i]) * k;
+          this.vy[i] += (this.wind.y - this.vy[i]) * k;
+        }
         this.x[i] += this.vx[i] * sec;
         this.y[i] += this.vy[i] * sec;
         // The phase follows the height, so wisps at different heights lean different ways: the
@@ -371,7 +389,17 @@ export class ParticleSystem implements ParticleApi {
     const still = this.reducedMotion();
     let drew = false;
     for (const s of this.streams) {
-      if (!s || s.preset !== 'water' || !(s.pMax > s.pMin)) continue;
+      if (!s || !(s.pMax > s.pMin)) continue;
+      if (s.preset === 'embers') {
+        if (!drew) {
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.lineCap = 'round';
+          drew = true;
+        }
+        this.drawFlame(ctx, view, s, hpx, still);
+        continue;
+      }
+      if (s.preset !== 'water') continue;
       const arc = arcThrough(s.a.x * this.aspect, s.a.y, s.b.x * this.aspect, s.b.y, s.arc, this.arc);
       if (!drew) {
         ctx.globalCompositeOperation = 'lighter';
@@ -406,6 +434,40 @@ export class ParticleSystem implements ParticleApi {
     if (drew) {
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
+    }
+  }
+
+  /**
+   * A stream of embers is a tongue of flame as well (Incendio: fire runs from the wand to what it
+   * lights): three ribbons along the arc over the span the embers cover, the outer one in the
+   * stream's color, then gold, then a pale core, each licking sideways on its own beat. It is
+   * pointed at both ends and fattest behind its head.
+   */
+  private drawFlame(ctx: CanvasRenderingContext2D, view: View, s: Stream, hpx: number, still: boolean): void {
+    const arc = arcThrough(s.a.x * this.aspect, s.a.y, s.b.x * this.aspect, s.b.y, s.arc, this.arc);
+    const from = Math.max(0, s.pMin), to = Math.min(1, s.pMax);
+    for (let pass = 0; pass < 3; pass++) {
+      ctx.strokeStyle = pass === 0 ? this.palette[s.color] : pass === 1 ? '#FFC24A' : '#FFF3CF';
+      const width = (pass === 0 ? 0.046 : pass === 1 ? 0.023 : 0.008) * hpx;
+      const alpha = pass === 0 ? 0.22 : pass === 1 ? 0.5 : 0.75;
+      let prevX = 0, prevY = 0;
+      for (let j = 0; j <= JET_SEGMENTS; j++) {
+        const u = j / JET_SEGMENTS;
+        const t = from + (to - from) * u;
+        const lick = still ? 0 : (Math.sin(t * 21 - this.clock / 46 + pass * 1.7) * 0.006 + Math.sin(t * 9 - this.clock / 83) * 0.005) * (0.4 + u);
+        const x = view.px(arcX(arc, t, lick) / this.aspect), y = view.py(arcY(arc, t, lick));
+        if (j > 0) {
+          const body = Math.sin(Math.PI * Math.min(1, u * 1.15)) ** 0.7 * (0.45 + 0.55 * u);
+          ctx.globalAlpha = alpha * Math.min(1, body * 1.6);
+          ctx.lineWidth = Math.max(1, width * body);
+          ctx.beginPath();
+          ctx.moveTo(prevX, prevY);
+          ctx.lineTo(x, y);
+          ctx.stroke();
+        }
+        prevX = x;
+        prevY = y;
+      }
     }
   }
 
@@ -468,8 +530,10 @@ export class ParticleSystem implements ParticleApi {
         const i = this.n++;
         this.stream[i] = k;
         this.p[i] = this.random() * 0.04;
-        // About 1.1 caster heights per second along the arc, never under a third of a second.
-        const travel = Math.max(320, Math.min(950, (length / 1.1) * 1000)) * (0.85 + 0.3 * this.random());
+        // At the stream's speed along the arc; a thrown stream never takes under a third of a second,
+        // nor much over a second, and a faster one in proportion.
+        const pace = STREAM_SPEED / s.speed;
+        const travel = Math.max(320 * pace, Math.min(950 * pace, (length / s.speed) * 1000)) * (0.85 + 0.3 * this.random());
         this.pRate[i] = 1 / travel;
         this.off[i] = (this.random() - 0.5) * 0.035;
         this.age[i] = 0;
@@ -500,6 +564,9 @@ export class ParticleSystem implements ParticleApi {
     this.vy[i] = (2 * (1 - t) * (arc.cy - arc.ay) + 2 * t * (arc.by - arc.cy)) * rate;
   }
 }
+
+/** How fast a stream runs along its arc unless it says otherwise, caster heights per second. */
+const STREAM_SPEED = 1.1;
 
 /** Segments the water jet is drawn in. */
 const JET_SEGMENTS = 18;

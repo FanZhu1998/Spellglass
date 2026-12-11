@@ -1245,3 +1245,68 @@ describe('replays (stage.replay)', () => {
     expect(worst).toBeLessThan(0.01);
   });
 });
+
+describe('the air: what the wand throws off (air.ts, StageCore.shed)', () => {
+  /** Sweep the tip left to right at `speed` mirror heights per second for `ms`. */
+  const sweep = (r: Rig, speed: number, ms: number, y = 0.3): void => {
+    const aspect = r.core.view.casterAspect;
+    let x = 0.15;
+    for (let t = 0; t < ms; t += 16) {
+      x += (speed * 0.016) / aspect;
+      r.kernel.emit('tip.filtered', { t: r.now(), x, y, conf: 1, src: 'tracker.pointer' }, 'stroke');
+      r.advance(16);
+    }
+  };
+
+  it('a careful stroke sheds nothing; a flick sheds sparks behind the tip', async () => {
+    const r = await rig();
+    sweep(r, 0.5, 400);
+    expect(r.core.particles.count).toBe(0);
+    sweep(r, 2.2, 300);
+    expect(r.core.particles.count).toBeGreaterThan(5);
+  });
+
+  it('a lit tip sheds motes of its light as it moves, and none while it rests', async () => {
+    const r = await rig();
+    r.kernel.emit('tip.filtered', { t: r.now(), x: 0.15, y: 0.3, conf: 1, src: 'tracker.pointer' }, 'stroke');
+    r.cast('lumos');
+    // Its bloom throws off a few motes; let them go, with the tip held still.
+    for (let i = 0; i < 260; i++) {
+      r.kernel.emit('tip.filtered', { t: r.now(), x: 0.15, y: 0.3, conf: 1, src: 'tracker.pointer' }, 'stroke');
+      r.advance(16);
+    }
+    expect(r.core.particles.count).toBe(0);
+    sweep(r, 0.6, 500);
+    expect(r.core.particles.count).toBeGreaterThan(3);
+  });
+
+  it('a prop the wand steers trails dust as it moves', async () => {
+    const r = await rig();
+    r.cast('leviosa', { targetId: 'feather' });
+    r.advance(400);
+    const before = r.core.particles.count;
+    for (let i = 0; i < 30; i++) {
+      r.props.feather.x += 0.006;
+      r.props.feather.y -= 0.004;
+      r.advance(16);
+    }
+    expect(r.core.particles.count).toBeGreaterThan(before);
+  });
+
+  it('under reduced motion the wand sheds nothing', async () => {
+    const r = await rig({ 'access.reducedMotion': 'on' });
+    sweep(r, 2.2, 400);
+    expect(r.core.particles.count).toBe(0);
+  });
+
+  it('a flash sends one ring out, and the stage keeps drawing every frame until it has gone', async () => {
+    const r = await rig();
+    addSpells(r, [entry('flare', [{ use: 'light.flash', at: 'center', radius: 0.2, intensity: 0.5 }])]);
+    r.cast('flare');
+    r.advance(450);
+    expect(r.core.air.active()).toBe(true);
+    expect(r.core.animating(r.now())).toBe(true);
+    r.advance(4000);
+    expect(r.core.air.active()).toBe(false);
+  });
+});

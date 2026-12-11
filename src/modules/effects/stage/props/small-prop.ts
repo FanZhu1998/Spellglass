@@ -15,7 +15,7 @@ import { PAL } from './art/paint';
 import { PropBase, REVEAL_MIN, type PropEnv, type Pt } from './base';
 import { MH, SHELF_TOP } from './geometry';
 import {
-  Levitate, Pull, PushAway, PushFollow, clamp01, easeOut, easeOutBack, lerp,
+  Levitate, Pull, PushAway, PushFollow, clamp, clamp01, easeOut, easeOutBack, lerp,
   type Body, type GlideStyle, type Motion, type MotionEnv,
 } from './motion';
 
@@ -82,6 +82,10 @@ export abstract class SmallProp<A extends SmallArt> extends PropBase implements 
   protected abstract readonly secret: Secret;
   /** services.revealAlpha() for the frame being drawn. */
   protected reveal = 0;
+  /** How far the air has turned a light thing where it lies (radians, eased as it is drawn). Only
+   *  what rocks freely in the air (sway near 1: the feather) is light enough to be stirred. */
+  private stirred = 0;
+  private readonly stirAir = { x: 0, y: 0 };
 
   constructor(id: PropId, env: PropEnv) {
     super(id, env);
@@ -350,7 +354,21 @@ export abstract class SmallProp<A extends SmallArt> extends PropBase implements 
       if (left > 0 && this.wreckOf === art.body && this.wreckSprite) this.drawOnShelf(layers.shade, this.wreckSprite, left);
     }
     this.drawShadow(layers.shade, size, alpha);
+    // The wand sweeping past, or a spell landing nearby, stirs a feather where it lies.
+    let stir = 0;
+    if (this.sway >= 0.9 && !this.motion) {
+      const windy = !this.reduced && services.wind?.(this.x, this.y, this.stirAir) === true;
+      const want = windy ? clamp(this.stirAir.x * 0.45 - this.stirAir.y * 0.2, -0.32, 0.32) : 0;
+      this.stirred += (want - this.stirred) * 0.2;
+      if (Math.abs(this.stirred) < 0.002) this.stirred = 0;
+      stir = this.stirred;
+    } else {
+      this.stirred = 0;
+    }
+    const rot = this.rot;
+    this.rot = rot + stir;
     this.drawBody(layers, frame, services, art, size, alpha);
+    this.rot = rot;
     if (restoring) this.drawRestoring(layers.light, art, u, size);
   }
 

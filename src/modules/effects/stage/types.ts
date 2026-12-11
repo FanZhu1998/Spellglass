@@ -85,6 +85,10 @@ export interface StageServices {
   propsChanged(): void;
   /** True while a 'scene.reveal' is showing hidden things; 0..1 fade. */
   revealAlpha(): number;
+  /** The air at a point in caster space (core/air.ts): the wand's wake and the gust of a spell
+   *  landing, in mirror heights per second, written to `out` (x to the right, y down). Returns false
+   *  where the air is still. Absent in tests and harnesses that have no air. */
+  wind?(x: number, y: number, out: { x: number; y: number }): boolean;
 }
 
 /** Context for one prop.* effect step applied to one prop. */

@@ -5,8 +5,12 @@
 // Order of drawing each frame (both layers are cleared first):
 //   shade (normal blend): room dimming, vignette and glass sheen, the shelf and its props, dust and
 //          smoke, dull ink, text shadows
-//   light (screen blend): the ink trail, the cast's circle, the tip, orbs and flashes, particles, bolts, the shield,
-//          the creature, revealed traces, inscriptions, the practice guide
+//   light (screen blend): the ink trail, the cast's circle, the tip, orbs and flashes, particles, the rings a
+//          spell's landing sends out, bolts, the shield, the creature, revealed traces, inscriptions, the
+//          practice guide
+//
+// The wand stirs the air on the glass (air.ts): what floats near a moving tip swirls in its wake, a
+// fast tip sheds sparks, a lit one motes of its light, and a prop that follows the wand trails dust.
 //
 // Headless mode (no DOM, no timers) lets Node tests drive the same code through tick().
 
@@ -22,6 +26,7 @@ import {
   watchReducedMotion, watchSettings,
 } from '../../../../kernel';
 import type { FrameInfo, Layers, PropView, Shelf, StageServices } from '../types';
+import { Air } from './air';
 import { resolveAnchor, type AnchorContext, type XY } from './anchors';
 import { castColor, ConstructLayer, drawRevealRings, prewarmCircles, prewarmReveal } from './arcane';
 import { ClipCompositor } from './capture';
@@ -43,7 +48,7 @@ import { createStepDefs, type StageWorld } from './runners';
 import { RevealControl, ShakeControl, TimeControl } from './scene-fx';
 import { buildSceneProps, scenePropsDiffer } from './scene-props';
 import { Scheduler } from './scheduler';
-import { Bolt, drawBolt, drawShield, prewarmWard, Shield } from './shapes';
+import { Bolt, drawBolt, drawShield, prewarmWard, Shield, WARD_TOUCH, wardTouch } from './shapes';
 import { makeCanvas, Sprites } from './sprites';
 import { BUILT_IN_HIDDEN_INK, TextLayer } from './text';
 import { TipView } from './tip';
@@ -55,6 +60,10 @@ export const STAGE_ID = 'effect.stage';
 /** An effect is drawn every frame for this long after it starts, also one that then holds still (a
  *  held light's bloom, a prop's lift): pacing.ts. */
 export const EFFECT_ONSET_MS = 1500;
+/** A tip faster than this (mirror heights per second) sheds sparks: a flick, not a careful stroke. */
+const SHED_SPEED = 1.0;
+/** A lit tip sheds motes of its light once it moves this fast. */
+const MOTE_SPEED = 0.25;
 const DEFAULT_CANDLE = '#F2B84B';
 const DEFAULT_VELLUM = '#E9DFC7';
 
@@ -107,6 +116,8 @@ export class StageCore implements StageWorld {
   readonly particles: ParticleSystem;
   readonly ink: InkLayer;
   readonly light = new LightLayer();
+  /** The wand's wake, gusts and rings (air.ts). */
+  readonly air = new Air();
   shields: Shield[] = [];
   bolts: Bolt[] = [];
   creatures: Creature[] = [];
@@ -133,6 +144,10 @@ export class StageCore implements StageWorld {
   private layers: Layers | null = null;
   private readonly inkStyle: InkStyle = { highContrast: false, reducedMotion: false, quality: 'high' };
   private readonly revealPoint: XY = { x: 0, y: 0 };
+  /** Sparks, motes and dust owed but not yet whole (shed): fractions carry over between frames. */
+  private readonly owed = { sparks: 0, motes: 0, dust: 0, ward: 0 };
+  /** Where each steered prop was last frame, to know how fast it moves. */
+  private readonly steeredAt = new Map<string, XY>();
 
   // Settings, cached (read in hot paths).
   private reduced = false;
@@ -201,6 +216,7 @@ export class StageCore implements StageWorld {
       random: this.random,
       propsChanged: () => self.markProps(),
       revealAlpha: () => self.reveal.alpha(self.now()),
+      wind: (x: number, y: number, out: XY) => self.air.windAtCaster(x, y, self.now(), out),
     };
     this.directorInstance = new Director({
       now: () => this.now(),
@@ -393,7 +409,10 @@ export class StageCore implements StageWorld {
   private subscribe(k: Kernel): void {
     this.subs.push(
       on(k, 'tip.filtered', (s) => this.onTip(s)),
-      on(k, 'tip.lost', () => this.tip.lost(this.now())),
+      on(k, 'tip.lost', () => {
+        this.tip.lost(this.now());
+        this.air.lost();
+      }),
       on(k, 'tracker.status', (s) => this.onTrackerStatus(s)),
       on(k, 'segmenter.state', (s) => this.onSegmenter(s)),
       on(k, 'stroke.begin', (s) => this.onStrokeBegin(s)),
@@ -463,6 +482,7 @@ export class StageCore implements StageWorld {
       this.updateLostMs();
     }
     this.tip.sample(s, now);
+    this.air.sample(s.x, s.y, s.t, now, this.view.casterAspect);
     // Replays ignore live input; while something steers, the tip moves it and leaves no ink.
     if (this.replaySession || this.steeringCastId || this.seg?.state !== 'tracing') return;
     const ink = this.currentInk(now);
@@ -876,6 +896,7 @@ export class StageCore implements StageWorld {
   animating(now: number): boolean {
     if (this.replaySession || this.steeringCastId || this.clips.active || this.guide.path) return true;
     if (this.particles.count > 0 || this.bolts.length || this.shields.length || this.creatures.length || this.constructs.animating()) return true;
+    if (this.air.active()) return true;
     if (this.shake.active(now) || this.reveal.reveals.length || this.text.incantation || this.text.extras.length) return true;
     if (this.light.animating(now) || this.ink.animating(now)) return true;
     for (const a of this.directorInstance.ongoing()) {
@@ -914,12 +935,15 @@ export class StageCore implements StageWorld {
 
       this.particles.setAspect(this.view.casterAspect);
       this.light.update(now, rawDt, rawDt);
-      this.particles.update(f.dt);
+      this.air.update(now, rawDt, this.view.casterAspect);
+      for (const b of this.bolts) b.emit(now, this.particles, this.air, this.view.casterAspect, this.reduced);
+      this.shed(now, rawDt);
+      this.particles.update(f.dt, this.air, now);
       for (const c of this.creatures) c.update(now, f.dt, this.view.casterAspect, this.particles, this.reduced);
       // Rebuild the lists only when something has gone, so an ordinary frame allocates nothing.
       if (this.creatures.some((c) => c.gone())) this.creatures = this.creatures.filter((c) => !c.gone());
       if (this.shields.some((s) => s.gone(now))) this.shields = this.shields.filter((s) => !s.gone(now));
-      if (this.bolts.some((b) => b.done(now))) this.bolts = this.bolts.filter((b) => !b.done(now));
+      if (this.bolts.some((b) => b.gone(now))) this.bolts = this.bolts.filter((b) => !b.gone(now));
       this.constructs.update(now, this.view.casterAspect, this.particles, (n) => scaleParticleCount(n, this.reduced));
       this.reveal.update(now);
       this.shake.update(now);
@@ -954,6 +978,91 @@ export class StageCore implements StageWorld {
     }
   }
 
+  /**
+   * What the wand's own motion throws off (Section 10.6: motion that answers an action). None of it
+   * under reduced motion, and none while a replay plays (the live wand is not its wand).
+   *  - A fast tip sheds sparks behind it.
+   *  - A lit tip (a held light that follows it) sheds motes of that light as it moves.
+   *  - A prop the wand steers trails dust as it flies.
+   *  - Where the wand touches a ward's rim, sparks fall from the touch.
+   */
+  private shed(now: number, rawDt: number): void {
+    const owed = this.owed;
+    if (this.reduced || this.replaySession || rawDt <= 0) {
+      owed.sparks = owed.motes = owed.dust = owed.ward = 0;
+      this.steeredAt.clear();
+      return;
+    }
+    const sec = rawDt / 1000;
+    const aspect = this.view.casterAspect;
+    const tip = this.liveTip();
+    const speed = tip ? this.air.speed : 0;
+    if (tip && speed > SHED_SPEED) {
+      owed.sparks += Math.min(70, (speed - SHED_SPEED) * 70) * sec;
+      const n = Math.floor(owed.sparks);
+      if (n > 0) {
+        owed.sparks -= n;
+        const back = (Math.atan2(-this.air.vy, -this.air.vx) * 180) / Math.PI;
+        this.particles.spawn({ preset: 'stars', x: tip.x, y: tip.y, count: n, speed: 0.5, spreadDeg: 70, directionDeg: back, color: this.candleColor, lifeMs: 560, size: 0.7 });
+      }
+    } else {
+      owed.sparks = 0;
+    }
+    if (tip && speed > MOTE_SPEED) {
+      for (const o of this.light.orbs) {
+        if (!o.follow || o.state !== 'lit' || o.level < 0.5) continue;
+        owed.motes += Math.min(30, speed * 26) * sec;
+        const n = Math.floor(owed.motes);
+        if (n > 0) {
+          owed.motes -= n;
+          this.particles.spawn({ preset: 'stars', x: o.x, y: o.y, count: n, speed: 0.22, color: o.params.color, lifeMs: 1500, size: 0.55 });
+        }
+        break;
+      }
+    }
+    // Steered props: dust falls from them, more the faster they fly.
+    let steered = false;
+    for (const a of this.directorInstance.ongoing()) {
+      const id = a.ongoing.steering && !a.ended ? a.ongoing.propId : undefined;
+      if (!id) continue;
+      const p = this.shelf.props.find((q) => q.id === id);
+      if (!p) continue;
+      steered = true;
+      const was = this.steeredAt.get(id);
+      if (was) {
+        const v = Math.hypot((p.x - was.x) * aspect, p.y - was.y) / sec;
+        owed.dust += Math.min(26, v * 34) * sec;
+        was.x = p.x;
+        was.y = p.y;
+      } else {
+        this.steeredAt.set(id, { x: p.x, y: p.y });
+      }
+      const n = Math.floor(owed.dust);
+      if (n > 0) {
+        owed.dust -= n;
+        this.particles.spawn({ preset: 'stars', x: p.x, y: p.y, count: n, speed: 0.2, spreadDeg: 120, directionDeg: 90, lifeMs: 900, size: 0.45 });
+      }
+    }
+    if (!steered && this.steeredAt.size) this.steeredAt.clear();
+    // The wand at a ward's rim.
+    if (tip) {
+      const v = this.view, H = v.height * v.dpr;
+      for (const s of this.shields) {
+        if (!s.up(now)) continue;
+        const cx = v.px(s.center.x), cy = v.py(s.center.y);
+        const touch = wardTouch(v.px(tip.x), v.py(tip.y), cx, cy, s.params.radius * H * 0.985, WARD_TOUCH * H);
+        if (!touch) continue;
+        owed.ward += 22 * touch.strength * sec;
+        const n = Math.floor(owed.ward);
+        if (n > 0) {
+          owed.ward -= n;
+          this.particles.spawn({ preset: 'stars', x: tip.x, y: tip.y, count: n, speed: 0.5, color: s.params.color, lifeMs: 600, size: 0.5 });
+        }
+        break;
+      }
+    }
+  }
+
   /** 'auto' quality steps down when drawing gets slow, and back up when it recovers. */
   private measureCost(ms: number): void {
     this.drawCost = this.drawCost * 0.95 + ms * 0.05;
@@ -982,6 +1091,7 @@ export class StageCore implements StageWorld {
   private clearPictures(): void {
     this.ink.clear();
     this.light.clear();
+    this.air.clear();
     this.particles.clear();
     this.shields = [];
     this.bolts = [];
@@ -1052,12 +1162,18 @@ export class StageCore implements StageWorld {
     this.ink.drawLight(L, v, now, style, this.sprites);
     this.constructs.draw(L, v, now);
     if (this.replaySession) this.drawReplayTip(L);
-    else this.tip.drawLight(L, v, this.sprites, now, this.lostMs, this.candleColor, this.reduced);
+    else {
+      // The wake is in mirror heights per second, isotropic: the same number of pixels both ways.
+      const H = v.height * v.dpr;
+      this.tip.drawLight(L, v, this.sprites, now, this.lostMs, this.candleColor, this.reduced, this.air.vx * H, this.air.vy * H);
+    }
     this.light.drawLight(L, v, this.sprites, now, this.reduced);
     this.particles.draw(L, 'light', v, this.sprites);
+    this.air.draw(L, v, now, this.reduced);
     L.globalCompositeOperation = 'source-over';
     for (const b of this.bolts) drawBolt(L, b, v, this.sprites, now, this.reduced, this.constructs.arcana);
-    for (const s of this.shields) drawShield(L, s, v, this.sprites, now, this.reduced, this.constructs.arcana);
+    const touching = this.replaySession ? null : this.liveTip();
+    for (const s of this.shields) drawShield(L, s, v, this.sprites, now, this.reduced, this.constructs.arcana, touching);
     for (const c of this.creatures) this.creatureRenderer.draw(L, c, v, f.quality === 'low');
     this.drawReveal(L, now, reveal);
     this.text.drawLight(L, v, now);

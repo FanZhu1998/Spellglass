@@ -4,7 +4,9 @@
 // cast, or end('*'), puts it out with a wisp of smoke (contract review: the core may hold a release
 // until the ending cast's douse runs). Going out, the wick also trails a thin curl of smoke of its own
 // for a moment: motion that answers the action. Its flicker is the only ambient motion on the stage
-// (Section 10.6); it runs on the candle's local clock, so Arresto Momentum stills it too.
+// (Section 10.6); it runs on the candle's local clock, so Arresto Momentum stills it too. The flame
+// also feels the air (StageServices.wind): it leans and ducks as the wand sweeps past it or a spell
+// lands nearby, and stands up again when the air is still.
 
 import { EFFECT_LIMITS, PROP_TAGS } from '../../../../contracts';
 import type { FrameInfo, Layers, PropAction, StageServices } from '../types';
@@ -50,6 +52,9 @@ export class Candle extends SmallProp<CandleArt> {
   private wisp = WISP_MS;
   /** Water put it out: the smoke is thicker, with steam in it. */
   private wispSteam = false;
+  /** How far the air is blowing the flame over (a shear, eased toward the wind as it is drawn). */
+  private blown = 0;
+  private readonly flameAir = { x: 0, y: 0 };
 
   constructor(env: PropEnv) {
     super('candle', env);
@@ -223,7 +228,14 @@ export class Candle extends SmallProp<CandleArt> {
     const amp = this.reduced ? 0.35 : 1;
     const f1 = 0.5 * Math.sin(t * 7.3) + 0.3 * Math.sin(t * 12.9 + 1.3) + 0.2 * Math.sin(t * 23.1 + 0.4);
     const f2 = 0.6 * Math.sin(t * 5.1 + 2.1) + 0.4 * Math.sin(t * 9.7 + 0.2);
-    const level = easeOut(this.flame) * (1 + 0.3 * this.flare);
+    // The air at the wick: the flame leans with it and ducks a little, more the harder it blows.
+    const at = this.localToCaster(WICK_TOP.x, WICK_TOP.y - 12, size, this.pt);
+    const windy = !this.reduced && services.wind?.(at.x, at.y, this.flameAir) === true;
+    const blow = windy ? clamp(this.flameAir.x * 0.6, -0.75, 0.75) : 0;
+    this.blown += (blow - this.blown) * 0.22;
+    if (Math.abs(this.blown) < 0.002) this.blown = 0;
+    const duck = 1 - 0.28 * Math.min(1, Math.abs(this.blown) / 0.75);
+    const level = easeOut(this.flame) * (1 + 0.3 * this.flare) * duck;
     const glow = (0.87 + 0.13 * f1 * amp) * this.flame * alpha;
     const warm = services.glow(FLAME_GLOW);
 
@@ -255,7 +267,7 @@ export class Candle extends SmallProp<CandleArt> {
       light.drawImage(warm, this.baseX() - poolW / 2, shelfY - poolH / 2, poolW, poolH);
     }
     light.globalAlpha = Math.min(1, this.flame * 1.15) * alpha;
-    const lean = clamp(-this.vx * 0.9, -0.5, 0.5) + 0.06 * f2 * amp;
+    const lean = clamp(-this.vx * 0.9, -0.5, 0.5) + 0.06 * f2 * amp - this.blown;
     light.translate(wick.x, wick.y);
     light.transform(1, 0, -lean, 1, 0, 0);
     light.scale(m * (1 - 0.045 * f1 * amp) * Math.min(1, level * 1.4), m * (1 + 0.08 * f1 * amp) * level);

@@ -2,11 +2,24 @@
 
 Trace a spell in the air with your wand and watch the mirror answer.
 
+![The Spellglass mirror just after Lumos is cast: the spell guide on the left, the lit wand tip inside its circle of runes, and the shelf of props along the foot of the glass](docs/images/mirror.jpg)
+
 Spellglass is a browser app, and a desktop app for Windows and Mac that opens with a double-click. It follows the tip of your wand (an interactive one from the parks, or any thin, straight wand) or your fingertip through your computer's camera, or simply the mouse. It recognizes the spell you trace (in a browser it can also listen for the incantation), and answers on screen with light, sound and a shelf of props that react. The design is [spellglass-blueprint.md](spellglass-blueprint.md).
 
 *Spellglass is an unofficial fan project. It is not affiliated with or endorsed by Warner Bros. or Universal. It uses original art, open-licensed fonts and synthesized sounds.*
 
-**Contents:** [Getting started](#getting-started) · [Using Spellglass](#using-spellglass) · [The spells](#the-spells) · [Desktop app](#desktop-app) · [Commands](#commands) · [How it is built](#how-it-is-built) · [Adding a spell](#adding-a-spell) · [Privacy](#privacy) · [Safety](#safety) · [What has not been tried yet](#what-has-not-been-tried-yet) · [Deploying](#deploying) · [License](#license)
+**Contents:** [What it looks like](#what-it-looks-like) · [Getting started](#getting-started) · [Using Spellglass](#using-spellglass) · [The spells](#the-spells) · [Desktop app](#desktop-app) · [Commands](#commands) · [How it is built](#how-it-is-built) · [Adding a spell](#adding-a-spell) · [Privacy](#privacy) · [Safety](#safety) · [What has not been tried yet](#what-has-not-been-tried-yet) · [Deploying](#deploying) · [License](#license)
+
+## What it looks like
+
+| | |
+|---|---|
+| ![A red bolt in flight from the wand toward the training dummy, two filaments twisting round it](docs/images/fx-bolt-flight.jpg) **Stupefy** is thrown, not switched on: a bright head flies out and its tail leaves the wand behind it. | ![The bolt landing on the dummy among rays and sparks, with a glow fading along its path](docs/images/fx-bolt-impact.jpg) It lands among rays and sparks, and a glow hangs along its path for a moment. |
+| ![A tongue of flame running from the wand to the candle, which has just caught](docs/images/fx-incendio.jpg) **Incendio:** fire runs from the wand to the candle. | ![A ward of pale tracery round the player's head, with a bright point where the wand touches its rim](docs/images/fx-protego.jpg) **Protego:** a ward of tracery and runes. Touch its rim with the wand and it answers with ripples and sparks. |
+| ![A hare made of strands of silver light running across the glass, trailing stars](docs/images/fx-patronus.jpg) **Expecto Patronum:** a hare of silver light circles the frame. | ![A lit wand tip with motes of light hanging in the air where it has passed](docs/images/fx-lumos.jpg) **Lumos:** wave the lit wand and it sheds motes of its light. |
+| ![A jagged green bolt forking as it flies](docs/images/fx-curse.jpg) The restricted section's curses fork and crackle as they fly. | ![A pale ring of light spreading across the whole glass from the wand](docs/images/fx-finite.jpg) **Finite Incantatem** goes out as a wave across the glass and blows away whatever hangs in the air. |
+
+The effect pictures come from the stage's test harness, where a painted figure stands in for the camera's reflection; in the app the glass shows you.
 
 ## Getting started
 
@@ -69,6 +82,8 @@ Good to know:
 
 ### The first visit
 
+![The first page: a parchment letter that asks how the app should see your wand, with its five routes, beside the mirror](docs/images/first-visit.jpg)
+
 The first page, **Step up to the glass**, asks **How should the app see your wand?** Choose one of five routes:
 
 | Route | You need | How it works |
@@ -97,6 +112,16 @@ With **Mouse or touch**, press on the mirror, trace the spell and let go. On a c
 
 When the spell is cast, the ink settles into the spell's clean shape, a circle of runes lights round it, the incantation writes itself across the glass, and the effect plays with its sound. A banner at the top names the spell and a grade: **Outstanding**, **Exceeds Expectations** or **Acceptable**. A miss fizzles: the ink drips away, and a scrap of parchment gives a grade (**Poor**, **Dreadful** or **Troll**), the spell it came closest to, and one thing to change, such as "Make the gesture larger." or "Trace it more slowly." Until your first cast, the top of the glass coaches you: "Hold still, trace the spell, then hold still again." and "Try Lumos. Flick straight up."
 
+The glass answers the wand itself, too, not only finished spells:
+
+- Smoke, mist, embers and stars swirl round a passing wand tip, and a spell that lands pushes them away.
+- A quick flick sheds sparks behind the tip, and a tip lit by Lumos sheds motes of its light as it moves.
+- The candle's flame leans and ducks as the wand sweeps past it, and the feather stirs where it lies.
+- A ward raised by Protego glows and ripples where the wand touches its rim.
+- A prop you steer (Wingardium Leviosa, Accio, Locomotor) trails dust as it flies.
+
+With **Reduced motion** on, none of this plays.
+
 Tips:
 
 - **Hold properly still** before and after. To start, the tip has to stay within about 2% of the picture's width. A stroke that never pauses runs on until it is cut off at 4 seconds.
@@ -119,6 +144,8 @@ Tips:
 ### Learning the spells
 
 At first only four spells are open: Lumos, Nox, Wingardium Leviosa and Stupefy. A spell is learned after **3 casts**, of any grade. Practice casts count; replays do not. When every open spell of a tier is learned, the next tier opens: the glass says "A new page opens", and its spells join the guide marked **New**. There are seven tiers, listed in [The spells](#the-spells).
+
+![The Spellbook open at Lumos: the list of spells with their progress on the left page, and on the right the gesture drawing itself, what the spell does, and the Practice button](docs/images/spellbook.jpg)
 
 - **Open spellbook** shows every spell of the packs that are on. For each: its gesture drawing itself from the start dot ("Begin at the dot."), the gesture in words, what it does on screen, and how far you are. Up and Down move through the list, and typing a letter jumps to a spell. **Close book** or Escape closes it.
 - **Practice this spell**, in the book, shows the spell's gesture faintly on the glass with a dot that moves at the right pace. **Practice** under the mirror does the same for the spell you last chose, or opens the book at the next spell to learn. Each attempt is graded with one hint. **Show me slowly** slows the dot, **Try again** clears the result, and **Back to book** (or Escape) returns to the book.
@@ -396,6 +423,7 @@ camera → capture → tracker → filter and segmenter → recognizer → spell
 
 - `src/contracts/` holds the only things modules share: data types, events, requests, settings, pack formats and JSON Schemas. Contract 1.3 is the blueprint's 1.0 plus additive fields, each marked `@since 1.1`, `@since 1.2` or `@since 1.3` (1.2 adds a tracker's segmentation needs and the 'hand-too-small' hint to `tracker.status`, and the same needs to a recorded session, so that it replays as it played; 1.3 adds the hand tracker's wand mode: the 'wand-not-seen' hint and a `wand` readout in `tracker.status`, and the shaft found in `tracker.debug`). A wand tip is published as a `TipSample` like any other, so nothing after the tracker changed. Settings are at version 2: the step from 1 moves "The tip of my wand" from the glint to the wand in the hand (`SETTINGS_MIGRATIONS` in `src/kernel/settings.ts`).
 - The wand finder is `src/modules/trackers/hand/wand.ts`: pure functions over the brightness of the region around the hand, which the hand worker reads from the camera frame after the landmarks (`luma.ts`). Lines through the grip are voted for by the edges outside the hand (a Hough transform kept to the lines a held wand can lie on), and each is checked along its length for a bar against both sides. `tracking.ts` (`WandTip`) keeps the tip in the hand's own frame from frame to frame. A better finder later, a learned one say, only has to return the same `WandWire` (`protocol.ts`).
+- The stage (`src/modules/effects/stage/`) draws everything on the glass with the 2D canvas, on two layers over the reflection. `core/air.ts` is the air the wand stirs: the tip's wake, the gust of a spell landing, and the rings of light that run out from it; particles, the candle's flame and the feather all read it.
 - `src/kernel/` holds the bus (run to completion), the module registry and lifecycle, feature detection, settings, named requests and the pack loader, and the frame feed both camera trackers read the camera track through where Chromium allows it (`frame-feed.ts`).
 - `src/modules/` holds one folder per module. Modules never import each other; `npm run lint:deps` fails the build if one does.
 - `src/ui/` is the Svelte 5 shell. It talks to the kernel, never to modules.

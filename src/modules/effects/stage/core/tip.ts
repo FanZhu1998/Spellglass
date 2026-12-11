@@ -1,6 +1,7 @@
 // The wand tip on the glass: a small warm glow while the tip is in view. While the segmenter is
 // hovering it counts toward arming with ticks round the tip, and when armed the tip turns gold
-// (Section 7.4: "the on-screen tip turns gold and ticks").
+// (Section 7.4: "the on-screen tip turns gold and ticks"). A tip that moves fast draws its light out
+// behind it, the way a quick light smears in a camera.
 
 import type { SegmenterStatus, TipSample } from '../../../../contracts';
 import type { Sprites } from './sprites';
@@ -77,7 +78,8 @@ export class TipView {
     ctx.globalAlpha = 1;
   }
 
-  drawLight(ctx: CanvasRenderingContext2D, view: View, sprites: Sprites, now: number, lostMs: number, candle: string, reducedMotion: boolean): void {
+  /** `vx`, `vy`: the tip's velocity in canvas pixels per second (0 when it is unknown). */
+  drawLight(ctx: CanvasRenderingContext2D, view: View, sprites: Sprites, now: number, lostMs: number, candle: string, reducedMotion: boolean, vx = 0, vy = 0): void {
     const vis = this.visibility(now, lostMs);
     if (vis <= 0.01) return;
     const H = view.height * view.dpr;
@@ -90,6 +92,18 @@ export class TipView {
     // Small, so it never hides the real tip in the reflection, but enough to find at a glance (and
     // to serve as the cursor in pointer mode).
     const R = (armed ? 0.036 : 0.03) * H;
+    // Moving fast, its light is drawn out behind it: a few fainter, smaller glows where it just was.
+    const speed = Math.hypot(vx, vy) / H;
+    if (!reducedMotion && speed > 0.3) {
+      const k = Math.min(1, (speed - 0.3) / 0.9);
+      const tail = sprites.glow(color);
+      for (let i = 1; i <= 4; i++) {
+        const back = i * 0.011;
+        const r = R * (1 - 0.16 * i);
+        ctx.globalAlpha = 0.5 * k * vis * (1 - i / 5);
+        ctx.drawImage(tail, x - vx * back - r, y - vy * back - r, r * 2, r * 2);
+      }
+    }
     ctx.globalAlpha = (gold ? 0.82 : 0.68) * vis;
     ctx.drawImage(sprites.glow(color), x - R, y - R, R * 2, R * 2);
     const r = 0.009 * H;

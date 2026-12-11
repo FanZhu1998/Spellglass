@@ -91,6 +91,19 @@ const SCENARIOS: [string, string, string][] = [
   ['voice-protego', '', `d.cast('protego', { voice: true, aim: { x: 0.5, y: 0.45 } }); d.step(160);`],
   ['reduced-fizzle', '?reduced=1', `d.trace('incendio'); d.fizzle(); d.step(300);`],
   ['hc-settle', '?contrast=1', `d.trace('alohomora'); d.cast('alohomora', { target: 'box' }); d.step(400);`],
+  // The air: a bolt in flight, landing and after; the wand's wake; the ward answering the wand.
+  ['bolt-flight', '', `d.trace('stupefy', 1, { cx: 0.35, cy: 0.45, size: 0.3 }); d.cast('stupefy', { aim: { x: 0.86, y: 0.76 } }); d.step(360);`],
+  ['bolt-impact', '', `d.trace('stupefy', 1, { cx: 0.35, cy: 0.45, size: 0.3 }); d.cast('stupefy', { aim: { x: 0.86, y: 0.76 } }); d.step(500);`],
+  ['bolt-after', '', `d.trace('stupefy', 1, { cx: 0.35, cy: 0.45, size: 0.3 }); d.cast('stupefy', { aim: { x: 0.86, y: 0.76 } }); d.step(700);`],
+  ['avada-flight', '', `d.trace('avada-kedavra', 1, { cx: 0.35, cy: 0.42, size: 0.3 }); d.cast('avada-kedavra', { aim: { x: 0.86, y: 0.76 } }); d.step(370);`],
+  ['fast-tip', '', `d.holdTipAt(0.3, 0.55); d.step(40); d.glide(0.72, 0.32, 200);`],
+  ['ward-touch', '', `d.trace('protego'); d.cast('protego'); d.step(1500); d.holdTipAt(0.5 + (0.41 / (16 / 9)) * Math.cos(-0.5), 0.46 + 0.41 * Math.sin(-0.5)); d.step(500);`],
+  ['ward-raise', '', `d.trace('protego'); d.cast('protego'); d.step(560);`],
+  ['lumos-wave', '', `d.trace('lumos', 1, { cx: 0.35, cy: 0.5, size: 0.3 }); d.cast('lumos'); d.step(1300); d.glide(0.7, 0.3, 450); d.glide(0.5, 0.5, 450);`],
+  ['wake-smoke', '', `d.trace('lumos'); const c = d.cast('lumos'); d.step(1500); d.trace('nox'); const n = d.cast('nox'); d.end(c, 'nox', n.id); d.step(900); d.glide(0.62, 0.3, 260); d.step(120);`],
+  ['incendio-fire', '', `d.trace('incendio', 1, { cx: 0.55, cy: 0.42, size: 0.3 }); d.cast('incendio', { target: 'candle' }); d.step(520);`],
+  ['patronus-burst', '', `d.trace('expecto-patronum'); d.cast('expecto-patronum'); d.step(620);`],
+  ['finite-wave', '', `d.trace('lumos'); d.cast('lumos'); d.step(1300); d.trace('finite-incantatem'); d.cast('finite-incantatem'); d.step(620);`],
   ['reduced-patronus', '?reduced=1', `d.trace('expecto-patronum'); d.cast('expecto-patronum'); d.step(1500);`],
 ];
 

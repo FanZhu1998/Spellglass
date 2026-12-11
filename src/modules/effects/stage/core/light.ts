@@ -28,12 +28,14 @@ const ORB_SNUFF_MS = 200;
 /** A quick bloom grows to full size over a little longer than it brightens. */
 const ORB_GROW_MS = 420;
 
-// An orb is drawn as four sprites added together ('lighter'), each at this alpha per unit of its
-// brightness: soft rays, a wide halo, a glow and a white core (drawLight).
+// An orb is drawn as five sprites added together ('lighter'), each at this alpha per unit of its
+// brightness: soft rays, a fine streak, a wide halo, a glow and a white core (drawLight).
 const RAYS = 0.38;
 const HALO = 0.32;
 const GLOW = 0.8;
 const CORE = 1;
+/** The fine sideways streak across an orb. Thin, so it adds light to very little of the picture. */
+const STREAK = 0.3;
 /** The flicker of a lit tip: two slow waves this strong (Section 10.6 allows a candle's flicker). */
 const FLICKER_A = 0.035;
 const FLICKER_B = 0.025;
@@ -44,7 +46,7 @@ const FLICKER_TOP = 1 + FLICKER_A + FLICKER_B;
  * sprites add up (each peaks at 1; the flicker can lift them by FLICKER_TOP, the rays a little more),
  * and the pool it clears in the room's dimming lets up to 0.92 × dimMax more of the room through.
  */
-export const ORB_GAIN = FLICKER_TOP * (RAYS * (0.92 + 1.6 * (FLICKER_TOP - 1)) + HALO + GLOW + CORE) + 0.92 * EFFECT_LIMITS.dimMax;
+export const ORB_GAIN = FLICKER_TOP * (RAYS * (0.92 + 1.6 * (FLICKER_TOP - 1)) + STREAK + HALO + GLOW + CORE) + 0.92 * EFFECT_LIMITS.dimMax;
 
 /** How fast an orb that changes softly may change in its share of the soft allowance
  *  (LightLayer.update), in intensity × level per ms: the picture then changes no faster than dimming
@@ -394,6 +396,10 @@ export class LightLayer {
       ctx.globalAlpha = Math.min(1, RAYS * I * (reducedMotion ? 1 : 0.92 + 1.6 * (flicker - 1)));
       ctx.drawImage(rays, x - raySize / 2, y - raySize / 2, raySize, raySize);
       const glow = sprites.glow(o.params.color);
+      // A fine streak of light across it, as a lens draws a bright point out sideways. It is part
+      // of the orb's own light, well inside its halo's reach, and changes only as the orb does.
+      ctx.globalAlpha = Math.min(1, STREAK * I);
+      ctx.drawImage(glow, x - R * 7, y - R * 0.3, R * 14, R * 0.6);
       ctx.globalAlpha = Math.min(1, HALO * I);
       ctx.drawImage(glow, x - R * 5, y - R * 5, R * 10, R * 10);
       ctx.globalAlpha = Math.min(1, GLOW * I * flare);
